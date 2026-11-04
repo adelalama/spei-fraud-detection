@@ -8,6 +8,7 @@ from numpy.ma.core import concatenate
 from src.data_generator.config import SIMULATION_START, SIMULATION_END, DEFAULT_SEED
 from src.data_generator.transactions import LEGITIMATE_CONCEPTS, generate_transactions, AMOUNT_REGIMES, HOUR_WEIGHTS, DAY_OF_WEEK_WEIGHTS, sample_amounts
 from src.data_generator.accounts import generate_accounts
+from src.data_generator.helpers import constrain_to_valid_window
 
 MULE_MAX_AGE_DAYS = 365
 MULE_KYC_TIER_DISTRIBUTION = {
@@ -271,6 +272,12 @@ def generate_mule_cover_transactions(
         timestamps_list.extend(timestamps)
         concepts_list.extend(concepts)
 
+    timestamps_array = pd.DatetimeIndex(timestamps_list)
+    sender_ids_array = np.array(sender_ids_list)
+    receiver_ids_array = np.array(receiver_ids_list)
+    timestamps_array = constrain_to_valid_window(timestamps_array, sender_ids_array, receiver_ids_array, accounts_df, rng)
+    timestamps_list = list(timestamps_array)
+
     cover_df = pd.DataFrame({
         'sender_account_id': sender_ids_list,
         'receiver_account_id': receiver_ids_list,
@@ -334,7 +341,8 @@ def sample_fraud_amounts(n, regime_weights, rng):
 
     return amounts_decimal
 
-def sample_fraud_timestamps(n, hour_multipliers, rng, hour_weights_override = None):
+def sample_fraud_timestamps(n, hour_multipliers, rng, hour_weights_override = None,
+                            sender_ids = None, receiver_ids = None, accounts_df = None):
     """Samples timestamps for fraud transactions with hour weight modifications for distinct typologies
     Return numpy array of timestamps
     """
@@ -372,6 +380,9 @@ def sample_fraud_timestamps(n, hour_multipliers, rng, hour_weights_override = No
 
     timestamps = (pd.to_datetime(sampled_dates) + pd.to_timedelta(sampled_hours, unit='h') + pd.to_timedelta(
         sampled_minutes, unit='m') + pd.to_timedelta(sampled_seconds, unit='s'))
+
+    if sender_ids is not None and receiver_ids is not None and accounts_df is not None:
+        timestamps = constrain_to_valid_window(timestamps, sender_ids, receiver_ids, accounts_df, rng)
 
     return timestamps
 
@@ -413,7 +424,7 @@ def generate_app_fraud(accounts_df, transactions_df, mule_pool, target_count, pa
 
     app_amounts = sample_fraud_amounts(actual_total, APP_AMOUNT_WEIGHTS, rng)
 
-    timestamps = sample_fraud_timestamps(actual_total, {}, rng)
+    timestamps = sample_fraud_timestamps(actual_total, {}, rng, sender_ids=victim_ids, receiver_ids=receiver_ids, accounts_df=accounts_df)
 
     app_vocab_use = rng.random(actual_total) < .6
     app_vocab_names = list(APP_FRAUD_VOCAB.keys())
@@ -495,7 +506,7 @@ def generate_business_impersonation(accounts_df, transactions_df, mule_pool, tar
     actual_total = len(victim_ids)
 
     biz_amounts = sample_fraud_amounts(actual_total, BUSINESS_AMOUNT_WEIGHTS, rng)
-    timestamps = sample_fraud_timestamps(actual_total, BUSINESS_HOUR_MULTIPLIERS, rng)
+    timestamps = sample_fraud_timestamps(actual_total, BUSINESS_AMOUNT_WEIGHTS, rng, sender_ids=victim_ids, receiver_ids=receiver_ids, accounts_df=accounts_df)
 
     biz_vocab_use = rng.random(actual_total) < .8
     biz_vocab_names = list(BUSINESS_IMPERSONATION_VOCAB.keys())
@@ -612,7 +623,8 @@ def generate_ato(accounts_df, transactions_df, mule_pool, target_count, pair_cou
 
     ato_amounts = list(ato_amounts)
 
-    timestamps = sample_fraud_timestamps(n_total_transactions, {}, rng, hour_weights_override=ATO_HOUR_WEIGHTS)
+    timestamps = sample_fraud_timestamps(n_total_transactions, {}, rng, hour_weights_override=ATO_HOUR_WEIGHTS,
+                                         sender_ids=sender_ids_expanded, receiver_ids=receiver_ids, accounts_df=accounts_df)
 
     roll = rng.random(n_total_transactions)
     generic = (roll >= .8) & (roll < .95)
@@ -766,6 +778,7 @@ def generate_smurfing(accounts_df, transactions_df, mule_pool, target_count, pai
     offset_seconds = rng.uniform(0, window_expanded, size=n_total_transactions)
     timestamps_seconds = burst_start_expanded + offset_seconds
     timestamps = sim_start_ts + pd.to_timedelta(timestamps_seconds, unit='s')
+    timestamps = constrain_to_valid_window(timestamps, sender_ids_expanded, receiver_ids, accounts_df, rng)
 
     roll = rng.random(n_total_transactions)
     is_generic = (roll >= .6) & (roll < .9)
@@ -841,7 +854,7 @@ def generate_mule_to_mule(mule_pools, accounts_df, target_count, rng):
 
     amounts = sample_fraud_amounts(n_total_transactions, MULE_AMOUNT_WEIGHTS, rng)
 
-    timestamps = sample_fraud_timestamps(n_total_transactions, {}, rng)
+    timestamps = sample_fraud_timestamps(n_total_transactions, {}, rng, sender_ids=sender_ids, receiver_ids=receiver_ids, accounts_df=accounts_df)
 
     concepts = np.full(n_total_transactions, "", dtype = object)
     roll = rng.random(n_total_transactions)
@@ -988,3 +1001,4 @@ if __name__ == '__main__':
     print(f"Fraud rate: {final_df['is_fraud'].mean() * 100: .2f}%")
     print(f"Typology counts:")
     print(final_df['fraud_typology'].value_counts())
+

@@ -3,8 +3,9 @@ import numpy as np
 from datetime import timedelta
 from decimal import Decimal
 
-from src.data_generator.config import SIMULATION_START, SIMULATION_END, DEFAULT_SEED
+from src.data_generator.config import SIMULATION_START, SIMULATION_END, DEFAULT_SEED, DAY_OF_WEEK_WEIGHTS, HOUR_WEIGHTS
 from src.data_generator.institutions import institutions
+from src.data_generator.helpers import constrain_to_valid_window
 
 POISSON_RATES = {
     'dormant': 1,
@@ -35,43 +36,6 @@ TIER_AMOUNT_WEIGHTS = {
     2: {'small_retail': 25, 'medium_retail': 55, 'large': 20},
     3: {'medium_retail': 25, 'large': 45, 'high_value': 30},
     4: {'small_retail': 20, 'medium_retail': 40, 'large': 25, 'high_value': 15},
-}
-
-DAY_OF_WEEK_WEIGHTS = {
-    0: 5,
-    1: 5,
-    2: 5,
-    3: 5,
-    4: 5,
-    5: 3,
-    6: 2,
-}
-
-HOUR_WEIGHTS = {
-    0: 0.5,
-    1: 0.3,
-    2: 0.2,
-    3: 0.2,
-    4: 0.3,
-    5: 0.7,
-    6: 1.5,
-    7: 3.0,
-    8: 6.0,
-    9: 8.0,
-    10: 9.0,
-    11: 8.0,
-    12: 5.0,
-    13: 4.5,
-    14: 7.0,
-    15: 8.0,
-    16: 7.5,
-    17: 6.5,
-    18: 5.0,
-    19: 4.5,
-    20: 4.0,
-    21: 3.0,
-    22: 2.0,
-    23: 1.0,
 }
 
 LEGITIMATE_CONCEPTS = {
@@ -152,7 +116,7 @@ def generate_transactions(accounts_df, seed = DEFAULT_SEED):
     amounts = sample_amounts(len(sender_ids), rng, sender_tiers = sender_tiers)
 
     #timestamps
-    timestamps = sample_timestamps(len(sender_ids), rng)
+    timestamps = sample_timestamps(len(sender_ids), rng, sender_ids, receiver_ids, accounts_df)
 
     #concept
     concepts = sample_concept_pago(len(sender_ids), rng)
@@ -354,7 +318,7 @@ def sample_amounts(n_transactions, rng, sender_tiers = None):
     return amounts_decimal
 
 #adding sampled timestamps to each transaction
-def sample_timestamps(n_transactions, rng):
+def sample_timestamps(n_transactions, rng, sender_ids=None, receiver_ids=None, accounts_df=None):
     """
     Sample transaction timestamps for day of month, day of week and hour patterns according to probable account activity
 
@@ -391,6 +355,9 @@ def sample_timestamps(n_transactions, rng):
 
     timestamps = (pd.to_datetime(sampled_dates) + pd.to_timedelta(sampled_hours, unit='h') + pd.to_timedelta(sampled_minutes, unit='m')
                   + pd.to_timedelta(sampled_seconds, unit='s'))
+
+    if sender_ids is not None and receiver_ids is not None and accounts_df is not None:
+        timestamps = constrain_to_valid_window(timestamps, sender_ids, receiver_ids, accounts_df, rng)
 
     assert len(timestamps) == n_transactions
     return timestamps
