@@ -22,7 +22,8 @@ with
             sender_amount_max_7d,
             sender_distinct_receivers_as_of,
             pair_txn_count_as_of,
-            sender_amount_avg_as_of
+            sender_amount_avg_as_of,
+            sender_amount_cv_7d
         from {{ ref('int_sender_rolling_stats') }}
     ),
 
@@ -42,7 +43,8 @@ with
         select
             account_id,
             kyc_tier,
-            activity_segment
+            activity_segment,
+            creation_date
         from {{ ref('stg_accounts') }}
     )
 
@@ -81,6 +83,7 @@ select
     sr.sender_amount_avg_24h,
     sr.sender_amount_max_7d,
     sr.sender_distinct_receivers_as_of,
+    sr.sender_amount_cv_7d,
 
     -- Sender behavioral change ratio
     sr.sender_txn_count_24h / nullif(sr.sender_txn_count_30d / 30.0, 0)
@@ -106,6 +109,8 @@ select
     a.kyc_tier as sender_kyc_tier,
     a.activity_segment as sender_activity_segment,
 
+    date_diff('day', ar.creation_date, t.transaction_date) as receiver_age_days,
+
     -- Target
     t.is_fraud
 
@@ -116,3 +121,5 @@ left join receiver_rolling rr
     on t.transaction_id = rr.transaction_id
 left join accounts a
     on t.sender_account_id = a.account_id
+left join accounts ar
+    on t.receiver_account_id = ar.account_id

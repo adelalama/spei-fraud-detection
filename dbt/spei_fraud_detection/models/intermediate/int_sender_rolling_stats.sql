@@ -35,6 +35,24 @@ select
         partition by sender_account_id
         order by transaction_date
         rows between unbounded preceding and 1 preceding
-    ) as sender_amount_avg_as_of
+    ) as sender_amount_avg_as_of,
+
+    coalesce(
+        stddev(case when is_fraud = false then amount end) over (
+            partition by sender_account_id
+            order by transaction_date
+            range between interval '7' day preceding and interval '1' second preceding
+        )
+        /
+        nullif(
+            avg(case when is_fraud=false then amount end) over(
+                partition by sender_account_id
+                order by transaction_date
+                range between interval '7' day preceding and interval '1' second preceding
+            ), 0
+        ),
+        0
+    ) as sender_amount_cv_7d
+
 
 from transactions_with_flags
